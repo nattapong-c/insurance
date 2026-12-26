@@ -1,13 +1,29 @@
 import { Request, Response } from "express";
 import { JWT } from "../../utils/jwt";
+import { verifyFirebaseIdToken } from "../../utils/firebase";
 import { User } from "./admin.model";
 
 export const login = async (req: Request, res: Response) => {
-  const { email } = req.body;
-  if (!email) return res.status(400).send({ error: "missing email" });
+  const { idToken } = req.body ?? {};
+  if (!idToken || typeof idToken !== "string") {
+    return res.status(400).send({ error: "missing idToken" });
+  }
 
-  const user = await User.getByEmail(email);
-  if (!user) return res.status(400).send({ error: "user not found" });
+  let verified;
+  try {
+    verified = await verifyFirebaseIdToken(idToken);
+  } catch {
+    return res.status(401).send({ error: "invalid or expired idToken" });
+  }
+
+  if (!verified.email || verified.email_verified !== true) {
+    return res.status(401).send({ error: "email not verified" });
+  }
+
+  const user = await User.getByEmail(verified.email);
+  if (!user) {
+    return res.status(401).send({ error: "unauthorized user" });
+  }
 
   const token = new JWT().jwtSign({ role: user.role, email: user.email });
   return res.send({ data: { token } });

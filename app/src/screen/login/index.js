@@ -46,9 +46,9 @@ const Login = () => {
     const provider = new auth.GoogleAuthProvider();
     auth
       .signInWithPopup(auth.getAuth(), provider)
-      .then((result) => {
-        const email = result.user.email;
-        dispatchLogin({ email });
+      .then(async (result) => {
+        const idToken = await result.user.getIdToken();
+        dispatchLogin({ idToken });
       })
       .catch((error) => {
         Modal.error({

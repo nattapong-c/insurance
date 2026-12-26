@@ -1,12 +1,13 @@
-require("express-async-errors");
-
 import express, { Application, Request, Response, NextFunction } from "express";
+import "express-async-errors";
 import helmet from "helmet";
-import env from "./config_env";
-import routes from './utils/routes';
+import env, { validateRequiredEnv } from "./config_env";
+import routes from "./utils/routes";
 import { connectDB } from "./database/mongo";
 import errorHandler from "./middleware/error_handler";
 import cors from "cors";
+
+validateRequiredEnv();
 
 const app: Application = express();
 const PORT: any = env.EXPRESS_PORT;
