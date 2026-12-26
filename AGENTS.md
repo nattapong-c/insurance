@@ -39,6 +39,16 @@ insurance/
     │   └── utils/         # Dynamic route loader, JWT helper
     ├── Dockerfile
     └── package.json
+└── mcp-server/            # Remote MCP server (Streamable HTTP for Gemini App / Antigravity)
+    ├── src/
+    │   ├── index.ts       # Express app (/health, /mcp, /mcp/:key)
+    │   ├── auth.ts        # Secret URL / Bearer API key middleware
+    │   ├── backend.ts     # REST client calling service/ with X-Service-Key
+    │   ├── server.ts      # McpServer factory & instructions
+    │   └── tools/         # read, write (preview/save), and PDF link tools
+    ├── Dockerfile
+    ├── README.md
+    └── package.json
 ```
 
 ---
