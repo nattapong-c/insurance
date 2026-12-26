@@ -2,7 +2,15 @@ import { Request, Response } from "express";
 import { Error400 } from "../../utils/error";
 import { AIConfigError, LLMAttachment } from "./providers";
 import { ChatInputMessage, runChatAgent } from "./ai.service";
-import { PendingActionType, PrerequisiteAction, executePendingAction } from "./ai.tools";
+import {
+    PROPOSAL_TOOL_NAMES,
+    PendingActionType,
+    PrerequisiteAction,
+    READ_TOOL_NAMES,
+    buildProposalAction,
+    executePendingAction,
+    runReadTool
+} from "./ai.tools";
 
 const ALLOWED_ACTION_TYPES = new Set<PendingActionType>([
     "CREATE_CUSTOMER",
@@ -61,6 +69,34 @@ export const chatWithAgent = async (req: Request, res: Response) => {
         }
         throw err;
     }
+};
+
+export const executeReadTool = async (req: Request, res: Response) => {
+    const { name, args } = (req.body ?? {}) as {
+        name?: string;
+        args?: Record<string, any>;
+    };
+
+    if (!name || !READ_TOOL_NAMES.has(name)) {
+        throw new Error400(`invalid read tool: ${name || "(missing)"}`);
+    }
+
+    const data = await runReadTool(name, args && typeof args === "object" ? args : {});
+    return res.send({ data });
+};
+
+export const executeProposeTool = async (req: Request, res: Response) => {
+    const { name, args } = (req.body ?? {}) as {
+        name?: string;
+        args?: Record<string, any>;
+    };
+
+    if (!name || !PROPOSAL_TOOL_NAMES.has(name)) {
+        throw new Error400(`invalid proposal tool: ${name || "(missing)"}`);
+    }
+
+    const data = await buildProposalAction(name, args && typeof args === "object" ? args : {});
+    return res.send({ data });
 };
 
 export const executeAgentAction = async (req: Request, res: Response) => {

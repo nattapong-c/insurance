@@ -40,6 +40,17 @@ const clampLimit = (limit?: number, defaultLimit = 20): number => {
     return Math.min(limit, 50);
 };
 
+export const READ_TOOL_NAMES = new Set<string>([
+    "search_customers",
+    "search_companies",
+    "search_invoices",
+    "get_invoice_detail",
+    "get_dashboard_overview",
+    "get_next_invoice_no",
+    "search_quotations",
+    "get_expiring_policies"
+]);
+
 export const PROPOSAL_TOOL_NAMES = new Set<string>([
     "propose_create_customer",
     "propose_update_customer",
@@ -136,6 +147,24 @@ export const AI_TOOL_DEFINITIONS: LLMToolDefinition[] = [
                 year: { type: "number", description: "ปี ค.ศ. เช่น 2026" },
                 plate_number: { type: "string", description: "เลขทะเบียนรถ" },
                 limit: { type: "number", description: "จำนวนผลลัพธ์สูงสุด (ค่าเริ่มต้น 15)" }
+            }
+        }
+    },
+    {
+        name: "get_expiring_policies",
+        description:
+            "ค้นหาใบวางบิลที่กรมธรรม์กำลังจะหมดอายุภายใน N วันข้างหน้า (เรียงตามวันหมดอายุจากใกล้สุดไปไกลสุด)",
+        parameters: {
+            type: "object",
+            properties: {
+                days_ahead: {
+                    type: "number",
+                    description: "จำนวนวันล่วงหน้าจากวันนี้ (ค่าเริ่มต้น 30, สูงสุด 365)"
+                },
+                limit: {
+                    type: "number",
+                    description: "จำนวนผลลัพธ์สูงสุด (ค่าเริ่มต้น 20, สูงสุด 50)"
+                }
             }
         }
     },
@@ -391,6 +420,34 @@ export async function runReadTool(name: string, args: Record<string, any>): Prom
             const limit = clampLimit(args.limit, 15);
             const items = await QuotationSchema.find(filter).sort({ issue_date: -1 }).limit(limit).lean();
             return { total: items.length, items };
+        }
+
+        case "get_expiring_policies": {
+            const rawDays = Number(args.days_ahead);
+            const daysAhead =
+                Number.isNaN(rawDays) || rawDays < 1 ? 30 : Math.min(Math.floor(rawDays), 365);
+            const limit = clampLimit(args.limit, 20);
+            const now = new Date();
+            now.setUTCHours(0, 0, 0, 0);
+            const endWindow = new Date(now.getTime() + daysAhead * 24 * 60 * 60 * 1000);
+            endWindow.setUTCHours(23, 59, 59, 999);
+            const filter = {
+                end_date: {
+                    $gte: now,
+                    $lte: endWindow
+                }
+            };
+            const [items, total] = await Promise.all([
+                InvoiceSchema.find(filter).sort({ end_date: 1 }).limit(limit).lean(),
+                InvoiceSchema.countDocuments(filter)
+            ]);
+            return {
+                days_ahead: daysAhead,
+                from_date: now.toISOString().slice(0, 10),
+                to_date: endWindow.toISOString().slice(0, 10),
+                total,
+                items
+            };
         }
 
         default:
