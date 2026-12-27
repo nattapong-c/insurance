@@ -1,7 +1,12 @@
 import { NextFunction, Request, Response, Router } from "express";
 import multer from "multer";
 import { handleToken } from "../../middleware/authen";
-import { chatWithAgent, executeAgentAction } from "./ai.controller";
+import {
+    chatWithAgent,
+    executeAgentAction,
+    executeProposeTool,
+    executeReadTool
+} from "./ai.controller";
 import { Error400 } from "../../utils/error";
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -46,3 +51,5 @@ const router = (module.exports = Router());
 
 router.post("/chat", handleToken, uploadFilesMiddleware, chatWithAgent);
 router.post("/execute", handleToken, executeAgentAction);
+router.post("/tools/read", handleToken, executeReadTool);
+router.post("/tools/propose", handleToken, executeProposeTool);
