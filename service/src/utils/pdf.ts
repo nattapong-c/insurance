@@ -1,5 +1,6 @@
 import fs from "fs";
 import puppeteer, { Browser } from "puppeteer-core";
+import chromium from "@sparticuz/chromium";
 import env from "../config_env";
 
 const DEFAULT_EXECUTABLE_PATHS = [
@@ -9,41 +10,112 @@ const DEFAULT_EXECUTABLE_PATHS = [
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 ];
 
+const DEFAULT_LAUNCH_ARGS = [
+    "--no-sandbox",
+    "--disable-setuid-sandbox",
+    "--disable-dev-shm-usage"
+];
+
+// Close idle browser on memory-constrained hosts (e.g. Render free tier 512 MB)
+const IDLE_CLOSE_MS = 2 * 60 * 1000;
+
 let browserPromise: Promise<Browser> | null = null;
+let idleTimer: NodeJS.Timeout | null = null;
 
-const resolveExecutablePath = (): string => {
-    if (env.PUPPETEER_EXECUTABLE_PATH) {
-        return env.PUPPETEER_EXECUTABLE_PATH;
+export interface LaunchConfig {
+    executablePath: string;
+    args: string[];
+    source: "env" | "system" | "sparticuz";
+}
+
+export const resolveLaunchConfig = async (options?: {
+    envExecutablePath?: string;
+    existsSync?: (path: string) => boolean;
+    getSparticuzPath?: () => Promise<string>;
+    sparticuzArgs?: string[];
+}): Promise<LaunchConfig> => {
+    const envPath = options?.envExecutablePath ?? env.PUPPETEER_EXECUTABLE_PATH;
+    if (envPath) {
+        return {
+            executablePath: envPath,
+            args: DEFAULT_LAUNCH_ARGS,
+            source: "env"
+        };
     }
 
-    const found = DEFAULT_EXECUTABLE_PATHS.find((candidate) => fs.existsSync(candidate));
-    if (!found) {
-        throw new Error(
-            "Chromium executable not found. Set PUPPETEER_EXECUTABLE_PATH environment variable."
-        );
+    const exists = options?.existsSync ?? fs.existsSync;
+    const found = DEFAULT_EXECUTABLE_PATHS.find((candidate) => exists(candidate));
+    if (found) {
+        return {
+            executablePath: found,
+            args: DEFAULT_LAUNCH_ARGS,
+            source: "system"
+        };
     }
-    return found;
+
+    const getSparticuz = options?.getSparticuzPath ?? (() => chromium.executablePath());
+    const executablePath = await getSparticuz();
+    const args = options?.sparticuzArgs ?? [...chromium.args, "--disable-dev-shm-usage"];
+
+    return {
+        executablePath,
+        args,
+        source: "sparticuz"
+    };
+};
+
+const clearIdleTimer = () => {
+    if (idleTimer) {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+    }
+};
+
+export const closeBrowser = async (): Promise<void> => {
+    clearIdleTimer();
+    const pending = browserPromise;
+    browserPromise = null;
+    if (!pending) return;
+
+    try {
+        const browser = await pending;
+        await browser.close();
+    } catch {
+        // Ignore close errors
+    }
+};
+
+const scheduleIdleClose = () => {
+    clearIdleTimer();
+    idleTimer = setTimeout(() => {
+        void closeBrowser();
+    }, IDLE_CLOSE_MS);
+    if (typeof idleTimer.unref === "function") {
+        idleTimer.unref();
+    }
 };
 
 const getBrowser = async (): Promise<Browser> => {
+    clearIdleTimer();
     if (!browserPromise) {
-        browserPromise = puppeteer
-            .launch({
-                executablePath: resolveExecutablePath(),
-                headless: true,
-                args: [
-                    "--no-sandbox",
-                    "--disable-setuid-sandbox",
-                    "--disable-dev-shm-usage"
-                ]
+        browserPromise = resolveLaunchConfig()
+            .then(({ executablePath, args, source }) => {
+                console.info(`[PDF] Launching Chromium from source=${source} path=${executablePath}`);
+                return puppeteer.launch({
+                    executablePath,
+                    headless: true,
+                    args
+                });
             })
             .then((browser) => {
                 browser.on("disconnected", () => {
+                    clearIdleTimer();
                     browserPromise = null;
                 });
                 return browser;
             })
             .catch((err) => {
+                clearIdleTimer();
                 browserPromise = null;
                 throw err;
             });
@@ -78,5 +150,6 @@ export const generatePdfBuffer = async (
         return Buffer.from(pdfBytes);
     } finally {
         await page.close().catch(() => {});
+        scheduleIdleClose();
     }
 };
